@@ -1,0 +1,5 @@
+../Core/Src/freertos.c:98:6:tcp_client_task	48	static
+../Core/Src/freertos.c:162:13:configureTimerForRunTimeStats	8	static
+../Core/Src/freertos.c:167:22:getRunTimeCounterValue	4	static
+../Core/Src/freertos.c:180:6:MX_FREERTOS_Init	48	static
+../Core/Src/freertos.c:241:6:StartDefaultTask	16	static

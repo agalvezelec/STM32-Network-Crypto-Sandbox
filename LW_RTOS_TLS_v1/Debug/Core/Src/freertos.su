@@ -1,0 +1,5 @@
+../Core/Src/freertos.c:78:12:tls_send	32	static
+../Core/Src/freertos.c:92:12:tls_recv	32	static
+../Core/Src/freertos.c:123:6:MX_FREERTOS_Init	8	static
+../Core/Src/freertos.c:168:6:StartDefaultTask	16	static
+../Core/Src/freertos.c:188:6:StartTask02	1088	static

@@ -1,0 +1,5 @@
+../Core/Src/freertos.c:78:12:tls_send	4
+../Core/Src/freertos.c:92:12:tls_recv	5
+../Core/Src/freertos.c:123:6:MX_FREERTOS_Init	1
+../Core/Src/freertos.c:168:6:StartDefaultTask	1
+../Core/Src/freertos.c:188:6:StartTask02	11
