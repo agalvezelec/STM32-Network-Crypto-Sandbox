@@ -43,4 +43,4 @@ The codebase in this repository follows a hybrid development approach, combining
 
 > **Note:** A comprehensive implementation report detailing the step-by-step debugging processes, memory layout issues, and protocol analyses is maintained alongside the code.
 
-![Development Roadmap](roadmap.svg)
+![Development Roadmap](development_roadmap.svg)
