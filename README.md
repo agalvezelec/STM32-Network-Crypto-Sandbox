@@ -41,6 +41,6 @@ The codebase in this repository follows a hybrid development approach, combining
 * **Custom Implementation:** The core logic, including RTOS task scheduling, LwIP socket management, MbedTLS BIO callbacks, and hardware cryptographic integration, was implemented manually.
 * **Documentation & AI Assistance:** The custom networking and security layers were developed by strictly cross-referencing the official LwIP and MbedTLS documentation. **Gemini** was utilized as an AI pair-programming assistant to accelerate API exploration, troubleshoot complex build errors, and brainstorm architectural solutions during the integration of the middleware components.
 
-> **Note:** A comprehensive implementation report detailing the step-by-step debugging processes, memory layout issues, and protocol analyses is maintained alongside the code.
+> **Note:** A comprehensive [Implementation Report & Logbook](./logbook/report.md) detailing the step-by-step debugging processes, memory layout issues, and protocol analyses is maintained alongside the code.
 
 ![Development Roadmap](development_roadmap.svg)
