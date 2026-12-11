@@ -343,135 +343,132 @@ const unsigned char fctsupported[] =
  */
 void ModbusInit(modbusHandler_t * modH)
 {
-   /**
-    * @brief Initializes a Modbus master or slave handler.
-    * Creates all required FreeRTOS objects (tasks, timers, semaphore, queue).
-    * Must be called before ModbusStart(). Blocks indefinitely on any
-    * allocation failure so errors are immediately visible during bring-up.
-    * This version integrates support for TCP connections.
-    * @param modH Pointer to an initialized modbusHandler_t structure.
-    */
-{
-
-  if (numberHandlers < MAX_M_HANDLERS)
-  {
-
-	  //Initialize the ring buffer
-
-	  RingClear(&modH->xBufferRX);
-
-          #if ENABLE_TCP == 1
-        for (uint8_t i = 0; i < NUMBERTCPCONN; i++)
+    if (numberHandlers >= MAX_M_HANDLERS)
+    {
+        while (1)
         {
-            modH->newconns[i].conn = NULL;
-            modH->newconns[i].aging = 0;
-            modH->newconns[i].tls_initialized = false;
-
-            modH->newconns[i].tls_bio.conn = NULL;
-            modH->newconns[i].tls_bio.rx_netbuf = NULL;
-            modH->newconns[i].tls_bio.rx_offset = 0;
+            // error no more Modbus handlers supported
         }
-        #endif
+    }
 
-	  if(modH->uModbusType == MB_SLAVE)
-	  {
-		  //Create Modbus task slave
-#if ENABLE_TCP == 1
-		  if( modH->xTypeHW == TCP_HW)
-		  {
-			  modH->myTaskModbusAHandle = osThreadNew(StartTaskModbusSlave, modH, &myTaskModbusA_attributesTCP);
-		  }
-		  else{
-			  modH->myTaskModbusAHandle = osThreadNew(StartTaskModbusSlave, modH, &myTaskModbusA_attributes);
-		  }
-#else
-		  modH->myTaskModbusAHandle = osThreadNew(StartTaskModbusSlave, modH, &myTaskModbusA_attributes);
-#endif
-
-
-	  }
-	  else if (modH->uModbusType == MB_MASTER)
-	  {
-		  //Create Modbus task Master  and Queue for telegrams
+    // Initialize the ring buffer
+    RingClear(&modH->xBufferRX);
 
 #if ENABLE_TCP == 1
-		  if( modH->xTypeHW == TCP_HW)
-		  {
-		     modH->myTaskModbusAHandle = osThreadNew(StartTaskModbusMaster, modH, &myTaskModbusB_attributesTCP);
-		  }
-		  else
-		  {
-		     modH->myTaskModbusAHandle = osThreadNew(StartTaskModbusMaster, modH, &myTaskModbusB_attributes);
-		  }
-#else
-		  modH->myTaskModbusAHandle = osThreadNew(StartTaskModbusMaster, modH, &myTaskModbusB_attributes);
+    for (uint8_t i = 0; i < NUMBERTCPCONN; i++)
+    {
+        modH->newconns[i].conn = NULL;
+        modH->newconns[i].aging = 0;
+        modH->newconns[i].tls_initialized = false;
+
+        modH->newconns[i].tls_bio.conn = NULL;
+        modH->newconns[i].tls_bio.rx_netbuf = NULL;
+        modH->newconns[i].tls_bio.rx_offset = 0;
+    }
 #endif
 
+    if (modH->uModbusType == MB_SLAVE)
+    {
+#if ENABLE_TCP == 1
+        if (modH->xTypeHW == TCP_HW)
+        {
+            modH->myTaskModbusAHandle = osThreadNew(StartTaskModbusSlave, modH, &myTaskModbusA_attributesTCP);
+        }
+        else
+        {
+            modH->myTaskModbusAHandle = osThreadNew(StartTaskModbusSlave, modH, &myTaskModbusA_attributes);
+        }
+#else
+        modH->myTaskModbusAHandle = osThreadNew(StartTaskModbusSlave, modH, &myTaskModbusA_attributes);
+#endif
+    }
+    else if (modH->uModbusType == MB_MASTER)
+    {
+#if ENABLE_TCP == 1
+        if (modH->xTypeHW == TCP_HW)
+        {
+            modH->myTaskModbusAHandle = osThreadNew(StartTaskModbusMaster, modH, &myTaskModbusB_attributesTCP);
+        }
+        else
+        {
+            modH->myTaskModbusAHandle = osThreadNew(StartTaskModbusMaster, modH, &myTaskModbusB_attributes);
+        }
+#else
+        modH->myTaskModbusAHandle = osThreadNew(StartTaskModbusMaster, modH, &myTaskModbusB_attributes);
+#endif
 
+        modH->xTimerTimeout = xTimerCreate(
+            "xTimerTimeout",
+            modH->u16timeOut,
+            pdFALSE,
+            (void *)modH->xTimerTimeout,
+            (TimerCallbackFunction_t)vTimerCallbackTimeout);
 
-		  modH->xTimerTimeout=xTimerCreate("xTimerTimeout", 					 // Just a text name, not used by the kernel.
-				  	  	modH->u16timeOut ,     									// The timer period in ticks.
-						pdFALSE,                    					  	// The timers will auto-reload themselves when they expire.
-						( void * )modH->xTimerTimeout,    					 // Assign each timer a unique id equal to its array index.
-						(TimerCallbackFunction_t) vTimerCallbackTimeout      // Each timer calls the same callback when it expires.
-                  	  	);
+        if (modH->xTimerTimeout == NULL)
+        {
+            while (1)
+            {
+                // error creating timer, check heap and stack size
+            }
+        }
 
-		  if(modH->xTimerTimeout == NULL)
-		  {
-			  while(1); //error creating timer, check heap and stack size
-		  }
+        modH->QueueTelegramHandle = xQueueCreate(
+            MAX_TELEGRAMS,
+            sizeof(modbus_t));
 
+        if (modH->QueueTelegramHandle == NULL)
+        {
+            while (1)
+            {
+                // error creating queue for telegrams, check heap and stack size
+            }
+        }
+    }
+    else
+    {
+        while (1)
+        {
+            // Error Modbus type not supported choose a valid Type
+        }
+    }
 
-                modH->QueueTelegramHandle = xQueueCreate(
-                    MAX_TELEGRAMS,
-                    sizeof(modbus_t)
-                );
+    if (modH->myTaskModbusAHandle == NULL)
+    {
+        while (1)
+        {
+            // Error creating Modbus task, check heap and stack size
+        }
+    }
 
-		  if(modH->QueueTelegramHandle == NULL)
-		  {
-			  while(1); //error creating queue for telegrams, check heap and stack size
-		  }
+    modH->xTimerT35 = xTimerCreate(
+        "TimerT35",
+        T35,
+        pdFALSE,
+        (void *)modH->xTimerT35,
+        (TimerCallbackFunction_t)vTimerCallbackT35);
 
-	  }
-	  else
-	  {
-		  while(1); //Error Modbus type not supported choose a valid Type
-	  }
+    if (modH->xTimerT35 == NULL)
+    {
+        while (1)
+        {
+            // Error creating the timer, check heap and stack size
+        }
+    }
 
-	  if  (modH->myTaskModbusAHandle == NULL)
-	  {
-		  while(1); //Error creating Modbus task, check heap and stack size
-	  }
+    modH->ModBusSphrHandle = osSemaphoreNew(1, 1, &ModBusSphr_attributes);
 
+    if (modH->ModBusSphrHandle == NULL)
+    {
+        while (1)
+        {
+            // Error creating the semaphore, check heap and stack size
+        }
+    }
 
-	  modH->xTimerT35 = xTimerCreate("TimerT35",         // Just a text name, not used by the kernel.
-		  	  	  	  	  	  	  	T35 ,     // The timer period in ticks.
-                                    pdFALSE,         // The timers will auto-reload themselves when they expire.
-									( void * )modH->xTimerT35,     // Assign each timer a unique id equal to its array index.
-                                    (TimerCallbackFunction_t) vTimerCallbackT35     // Each timer calls the same callback when it expires.
-                                    );
-	  if (modH->xTimerT35 == NULL)
-	  {
-		  while(1); //Error creating the timer, check heap and stack size
-	  }
-
-
-	  modH->ModBusSphrHandle = osSemaphoreNew(1, 1, &ModBusSphr_attributes);
-
-	  if(modH->ModBusSphrHandle == NULL)
-	  {
-		  while(1); //Error creating the semaphore, check heap and stack size
-	  }
-
-	  mHandlers[numberHandlers] = modH;
-	  numberHandlers++;
-  }
-  else
-  {
-	  while(1); //error no more Modbus handlers supported
-  }
-
+    mHandlers[numberHandlers] = modH;
+    numberHandlers++;
 }
+
 
 /**
  * @brief Starts Modbus communication on a USART or USART-DMA port.
@@ -482,124 +479,106 @@ void ModbusInit(modbusHandler_t * modH)
  */
 void ModbusStart(modbusHandler_t * modH)
 {
-   /**
-    * @brief Starts Modbus communication on a USART or USART-DMA port.
-    * Validates the handler configuration, starts the UART receive interrupt (or DMA),
-    * and resets traffic counters. This version adds error handling for TCP and USB-CDC.
-    * @param modH Pointer to a previously initialized modbusHandler_t structure.
-    */
-{
+    if (modH->xTypeHW != USART_HW &&
+        modH->xTypeHW != TCP_HW &&
+        modH->xTypeHW != USB_CDC_HW &&
+        modH->xTypeHW != USART_HW_DMA)
+    {
+        while (1)
+        {
+            // ERROR select the type of hardware
+        }
+    }
 
-	if(modH->xTypeHW != USART_HW && modH->xTypeHW != TCP_HW && modH->xTypeHW != USB_CDC_HW  && modH->xTypeHW != USART_HW_DMA )
-	{
+    if (modH->xTypeHW == USART_HW_DMA && ENABLE_USART_DMA == 0)
+    {
+        while (1)
+        {
+            // ERROR To use USART_HW_DMA you need to enable it in the ModbusConfig.h file
+        }
+    }
 
-		while(1); //ERROR select the type of hardware
-	}
+    if (modH->xTypeHW == USART_HW || modH->xTypeHW == USART_HW_DMA)
+    {
+        if (modH->EN_Port != NULL)
+        {
+            // return RS485 transceiver to receive mode
+            HAL_GPIO_WritePin(modH->EN_Port, modH->EN_Pin, GPIO_PIN_RESET);
+        }
 
-	if (modH->xTypeHW == USART_HW_DMA && ENABLE_USART_DMA == 0  )
-	{
-		while(1); //ERROR To use USART_HW_DMA you need to enable it in the ModbusConfig.h file
-	}
+        if (modH->uModbusType == MB_SLAVE &&
+            modH->u16regs == NULL &&
+            modH->u16coils == NULL &&
+            modH->u16discreteInputs == NULL &&
+            modH->u16inputRegs == NULL &&
+            modH->u16holdingRegs == NULL)
+        {
+            while (1)
+            {
+                // ERROR define at least one DATA pointer shared through Modbus
+            }
+        }
 
+        while (HAL_UART_GetState(modH->port) != HAL_UART_STATE_READY)
+        {
+        }
 
-
-	if (modH->xTypeHW == USART_HW || modH->xTypeHW ==  USART_HW_DMA )
-	{
-
-	      if (modH->EN_Port != NULL )
-          {
-              // return RS485 transceiver to receive mode
-          	HAL_GPIO_WritePin(modH->EN_Port, modH->EN_Pin, GPIO_PIN_RESET);
-          }
-
-          if (modH->uModbusType == MB_SLAVE
-              && modH->u16regs           == NULL
-              && modH->u16coils          == NULL
-              && modH->u16discreteInputs == NULL
-              && modH->u16inputRegs      == NULL
-              && modH->u16holdingRegs    == NULL)
-          {
-          	while(1); //ERROR define at least one DATA pointer shared through Modbus
-          }
-
-          //check that port is initialized
-          while (HAL_UART_GetState(modH->port) != HAL_UART_STATE_READY)
-          {
-
-          }
-
-#if ENABLE_USART_DMA ==1
-          if( modH->xTypeHW == USART_HW_DMA )
-          {
-
-
-        	  if(HAL_UARTEx_ReceiveToIdle_DMA(modH->port, modH->xBufferRX.uxBuffer, MAX_BUFFER ) != HAL_OK)
-        	   {
-        	         while(1)
-        	         {
-        	                    	  //error in your initialization code
-        	         }
-        	   }
-        	  __HAL_DMA_DISABLE_IT(modH->port->hdmarx, DMA_IT_HT); // we don't need half-transfer interrupt
-
-          }
-          else{
-
-        	  // Receive data from serial port for Modbus using interrupt
-        	  if(HAL_UART_Receive_IT(modH->port, &modH->dataRX, 1) != HAL_OK)
-        	  {
-        	           while(1)
-        	           {
-        	                       	  //error in your initialization code
-        	           }
-        	  }
-
-          }
-
-
-#else
-          // Receive data from serial port for Modbus using interrupt
-          if(HAL_UART_Receive_IT(modH->port, &modH->dataRX, 1) != HAL_OK)
-          {
-                while(1)
+#if ENABLE_USART_DMA == 1
+        if (modH->xTypeHW == USART_HW_DMA)
+        {
+            if (HAL_UARTEx_ReceiveToIdle_DMA(modH->port, modH->xBufferRX.uxBuffer, MAX_BUFFER) != HAL_OK)
+            {
+                while (1)
                 {
-                     	  //error in your initialization code
-                 }
-          }
-
+                    // error in your initialization code
+                }
+            }
+            __HAL_DMA_DISABLE_IT(modH->port->hdmarx, DMA_IT_HT);
+        }
+        else
+        {
+            if (HAL_UART_Receive_IT(modH->port, &modH->dataRX, 1) != HAL_OK)
+            {
+                while (1)
+                {
+                    // error in your initialization code
+                }
+            }
+        }
+#else
+        if (HAL_UART_Receive_IT(modH->port, &modH->dataRX, 1) != HAL_OK)
+        {
+            while (1)
+            {
+                // error in your initialization code
+            }
+        }
 #endif
 
-          if(modH->u8id !=0 && modH->uModbusType == MB_MASTER )
-          {
-        	  while(1)
-        	  {
-        	     	  //error Master ID must be zero
-        	  }
+        if (modH->u8id != 0 && modH->uModbusType == MB_MASTER)
+        {
+            while (1)
+            {
+                // error Master ID must be zero
+            }
+        }
 
-          }
+        if (modH->u8id == 0 && modH->uModbusType == MB_SLAVE)
+        {
+            while (1)
+            {
+                // error Master ID must be zero
+            }
+        }
+    }
 
-          if(modH->u8id ==0 && modH->uModbusType == MB_SLAVE )
-          {
-             	  while(1)
-               	  {
-                  	     	  //error Master ID must be zero
-               	  }
-
-           }
-
-	}
-
-#if ENABLE_TCP == 1
-
-
-
-#endif
-
-
-    modH->u8lastRec = modH->u8BufferSize = 0;
-    modH->u16InCnt = modH->u16OutCnt = modH->u16errCnt = 0;
-
+    modH->u8lastRec = 0;
+    modH->u8BufferSize = 0;
+    modH->u16InCnt = 0;
+    modH->u16OutCnt = 0;
+    modH->u16errCnt = 0;
 }
+
 
 #if ENABLE_USB_CDC == 1
 extern void MX_USB_DEVICE_Init(void);
@@ -850,165 +829,136 @@ void  TCPinitserver(modbusHandler_t *modH)
  */
 void StartTaskModbusSlave(void *argument)
 {
-   /**
-    * @brief Executes the FreeRTOS task for the Modbus slave.
-    * This function waits for incoming Modbus requests, processes them,
-    * and dispatches the appropriate function code handlers.
-    * Now includes checks for TCP connections.
-    * @param argument Pointer to the modbusHandler_t for this slave instance.
-    */
-{
+    modbusHandler_t *modH = (modbusHandler_t *)argument;
 
-  modbusHandler_t *modH =  (modbusHandler_t *)argument;
-  //uint32_t notification;
-
-#if ENABLE_TCP ==1
-  if( modH->xTypeHW == TCP_HW )
-  {
-	  TCPinitserver(modH); // start the Modbus server slave
-  }
-#endif
-
-  for(;;)
-  {
-
-	modH->i8lastError = 0;
-
-
-#if ENABLE_USB_CDC ==1
-
-	  if(modH-> xTypeHW == USB_CDC_HW)
-	  {
-		      ulTaskNotifyTake(pdTRUE, portMAX_DELAY); /* Block indefinitely until a Modbus Frame arrives */
-			  if (modH->u8BufferSize == ERR_BUFF_OVERFLOW) // is this necessary?
-			  {
-			     modH->i8lastError = ERR_BUFF_OVERFLOW;
-			  	 modH->u16errCnt++;
-			  	 continue;
-			  }
-	  }
-#endif
-
-#if ENABLE_TCP ==1
-	  if(modH-> xTypeHW == TCP_HW)
-	  {
-
-		  if(TCPwaitConnData(modH) == false) // wait for connection and receive data
-		  {
-			continue; // TCP package was not validated
-		  }
-
-	  }
-#endif
-
-
-   if(modH->xTypeHW == USART_HW || modH->xTypeHW == USART_HW_DMA)
-   {
-
-	  ulTaskNotifyTake(pdTRUE, portMAX_DELAY); /* Block until a Modbus Frame arrives */
-
-	  if (getRxBuffer(modH) == ERR_BUFF_OVERFLOW)
-	  {
-	      modH->i8lastError = ERR_BUFF_OVERFLOW;
-	   	  modH->u16errCnt++;
-		  continue;
-	  }
-
-   }
-
-   if (modH->u8BufferSize < 7)
-   {
-      //The size of the frame is invalid
-      modH->i8lastError = ERR_BAD_SIZE;
-      modH->u16errCnt++;
-
-	  continue;
-    }
-
-    //check broadcast mode
-    modH->u8AddressMode = ADDRESS_NORMAL;
-    if (modH->u8Buffer[ID] == ADDRESS_BROADCAST)
+#if ENABLE_TCP == 1
+    if (modH->xTypeHW == TCP_HW)
     {
-        modH->u8AddressMode = ADDRESS_BROADCAST;
+        TCPinitserver(modH);
     }
-
-   // check slave id
-    if ( modH->u8Buffer[ID] !=  modH->u8id && modH->u8AddressMode != ADDRESS_BROADCAST)
-	{
-
-#if ENABLE_TCP == 0
-    	continue; // continue this is not for us
-#else
-    	if(modH->xTypeHW != TCP_HW)
-    	{
-    		continue; //for Modbus TCP this is not validated, user should modify accordingly if needed
-    	}
 #endif
-	 }
 
-	  // validate message: CRC, FCT, address and size
-    uint8_t u8exception = validateRequest(modH);
-	if (u8exception > 0)
-	{
-	    if (u8exception != ERR_TIME_OUT)
-		{
-		    buildException( u8exception, modH);
-			sendTxBuffer(modH);
-		}
-		modH->i8lastError = u8exception;
-		//return u8exception
+    for (;;)
+    {
+        modH->i8lastError = 0;
 
-		continue;
-	 }
+#if ENABLE_USB_CDC == 1
+        if (modH->xTypeHW == USB_CDC_HW)
+        {
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+            if (modH->u8BufferSize == ERR_BUFF_OVERFLOW)
+            {
+                modH->i8lastError = ERR_BUFF_OVERFLOW;
+                modH->u16errCnt++;
+                continue;
+            }
+        }
+#endif
 
-	 modH->i8lastError = 0;
+#if ENABLE_TCP == 1
+        if (modH->xTypeHW == TCP_HW)
+        {
+            if (TCPwaitConnData(modH) == false)
+            {
+                continue;
+            }
+        }
+#endif
+
+        if (modH->xTypeHW == USART_HW || modH->xTypeHW == USART_HW_DMA)
+        {
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+
+            if (getRxBuffer(modH) == ERR_BUFF_OVERFLOW)
+            {
+                modH->i8lastError = ERR_BUFF_OVERFLOW;
+                modH->u16errCnt++;
+                continue;
+            }
+        }
+
+        if (modH->u8BufferSize < 7)
+        {
+            modH->i8lastError = ERR_BAD_SIZE;
+            modH->u16errCnt++;
+            continue;
+        }
+
+        modH->u8AddressMode = ADDRESS_NORMAL;
+        if (modH->u8Buffer[ID] == ADDRESS_BROADCAST)
+        {
+            modH->u8AddressMode = ADDRESS_BROADCAST;
+        }
+
+        if (modH->u8Buffer[ID] != modH->u8id && modH->u8AddressMode != ADDRESS_BROADCAST)
+        {
+#if ENABLE_TCP == 0
+            continue;
+#else
+            if (modH->xTypeHW != TCP_HW)
+            {
+                continue;
+            }
+#endif
+        }
+
+        uint8_t u8exception = validateRequest(modH);
+        if (u8exception > 0)
+        {
+            if (u8exception != ERR_TIME_OUT)
+            {
+                buildException(u8exception, modH);
+                sendTxBuffer(modH);
+            }
+            modH->i8lastError = u8exception;
+            continue;
+        }
+
+        modH->i8lastError = 0;
         osSemaphoreAcquire(modH->ModBusSphrHandle, osWaitForever);
 
-	 // process message
-	 switch(modH->u8Buffer[ FUNC ] )
-	 {
-		case MB_FC_READ_COILS:
-		case MB_FC_READ_DISCRETE_INPUT:
-			if (modH->u8AddressMode == ADDRESS_BROADCAST)
-			{
-				/* broadcast mode should ignore read function */
-				break;
-			}
-			modH->i8state = process_FC1(modH);
-			break;
-		case MB_FC_READ_INPUT_REGISTER:
-		case MB_FC_READ_REGISTERS :
-			if (modH->u8AddressMode == ADDRESS_BROADCAST)
-			{
-				/* broadcast mode should ignore read function */
-				break;
-			}
-			modH->i8state = process_FC3(modH);
-			break;
-		case MB_FC_WRITE_COIL:
-			modH->i8state = process_FC5(modH);
-			break;
-		case MB_FC_WRITE_REGISTER :
-			modH->i8state = process_FC6(modH);
-			break;
-		case MB_FC_WRITE_MULTIPLE_COILS:
-			modH->i8state = process_FC15(modH);
-			break;
-		case MB_FC_WRITE_MULTIPLE_REGISTERS :
-			modH->i8state = process_FC16(modH);
-			break;
-		default:
-			break;
-	 }
+        switch (modH->u8Buffer[FUNC])
+        {
+            case MB_FC_READ_COILS:
+            case MB_FC_READ_DISCRETE_INPUT:
+                if (modH->u8AddressMode != ADDRESS_BROADCAST)
+                {
+                    modH->i8state = process_FC1(modH);
+                }
+                break;
 
+            case MB_FC_READ_INPUT_REGISTER:
+            case MB_FC_READ_REGISTERS:
+                if (modH->u8AddressMode != ADDRESS_BROADCAST)
+                {
+                    modH->i8state = process_FC3(modH);
+                }
+                break;
 
-                 osSemaphoreRelease(modH->ModBusSphrHandle);
+            case MB_FC_WRITE_COIL:
+                modH->i8state = process_FC5(modH);
+                break;
 
-	 continue;
+            case MB_FC_WRITE_REGISTER:
+                modH->i8state = process_FC6(modH);
+                break;
 
-   }
+            case MB_FC_WRITE_MULTIPLE_COILS:
+                modH->i8state = process_FC15(modH);
+                break;
 
+            case MB_FC_WRITE_MULTIPLE_REGISTERS:
+                modH->i8state = process_FC16(modH);
+                break;
+
+            default:
+                break;
+        }
+
+        osSemaphoreRelease(modH->ModBusSphrHandle);
+    }
 }
+
 
 
 
@@ -2487,6 +2437,15 @@ int8_t process_FC16(modbusHandler_t *modH )
     return u8CopyBufferSize;
 }
 
+/**
+ * @brief
+ * Initializes TLS for the currently selected TCP client slot
+ * by configuring an mbedTLS SSL context,
+ * binding it to the lwIP/netconn BIO
+ * and returning any setup error (0 on success).
+ *
+ * @return 0 on success, or a negative mbedTLS error code if mbedtls_ssl_setup() fails.
+*/
 
 static int TLS_InitModbusConnection(modbusHandler_t *modH)
 {
