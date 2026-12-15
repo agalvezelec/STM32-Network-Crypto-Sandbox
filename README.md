@@ -5,8 +5,8 @@ This repository serves as a technical logbook and proof-of-concept (PoC) reposit
 The project iteratively builds up from bare-metal peripheral initialization to a fully integrated FreeRTOS environment running an LwIP network stack and MbedTLS for secure TCP communications.
 
 ##  Tech Stack & Hardware
-* **Microcontrollers**: STM32F439ZI (Nucleo).
-* **Network Interfaces**:  LAN8742 PHY.
+* **Microcontrollers**: STM32F439ZI (Nucleo), STM32F407.
+* **Network Interfaces**:  LAN8742 PHY, DP83848.
 * **RTOS & Middleware**: FreeRTOS, LwIP (RAW API & BSD Sockets), MbedTLS.
 * **Security**: Hardware-accelerated AES-128-ECB (CRYPT peripheral), TRNG (True Random Number Generator) for CTR_DRBG.
 * **Testing & Validation**: Python (Custom TCP/TLS test servers), Wireshark/tcpdump, GDB, SWO (ITM Data Console).
