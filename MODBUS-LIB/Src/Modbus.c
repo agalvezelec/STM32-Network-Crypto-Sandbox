@@ -1323,14 +1323,13 @@ static  mb_err_op_t TCPconnectserver(modbusHandler_t * modH, modbus_t *telegram)
             break;
         }
 
-        if (ret != 0)
+                if (ret != 0)
         {
             printf("Modbus TLS handshake error: -0x%04X\r\n",
                    (unsigned int)(-ret));
             ModbusCloseConnNull(modH);
             return ERR_TIME_OUT;
         }
-
         printf("Modbus TLS handshake established\r\n");
 
 

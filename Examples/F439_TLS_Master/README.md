@@ -1,0 +1,108 @@
+# Implementation: Modbus TCP master over TLS 1.2 with mbedTLS and LwIP Netconn
+- Integrate Modbus-STM32-HAL-FreeRTOS library
+- Adapt RTOS objects to CMSIS-RTOS v2 and FreeRTOS APIs
+- Implement TLS connections using per-client mbedTLS contexts
+- Add Netconn BIO send and receive callbacks. Static IP address.
+- Support Modbus TCP request and response framing over TLS
+- Configure RSA/ECDSA cipher suites and hardware RNG
+- Add PyModbus TLS server test
+- Verify FC03 reads over TLS with correct register values
+
+
+# Configuration
+- Start a new STM32CubeMX project. Select STM32F439
+- Enable SWO, TIM11 as Timebase source, RMII, Hardware RNG
+- FreeRTOS API: CMSIS v2
+- LWIP: 2.1.2
+- MBEDTLS: 2.16.2
+    - TLS 1.2
+    - Added sources to `MBEDTLS/Target` for compatibility with MODBUS-LIB (CMSIS v2, handshake, timeouts, netconn basic I/O)
+
+# Compile
+Add sources to `CMakeLists.txt` and run: 
+
+```bash
+cmake --build --preset Debug
+```
+
+# Debug
+Launch one of the two commands for OpenOCD:
+
+```bash
+# ST-Link with SWO (ITM)
+openocd -f interface/stlink.cfg -f target/stm32f4x.cfg \
+  -c "init" \
+  -c "tpiu config internal /tmp/swo.log uart off 168000000" \
+  -c "itm port 0 on" \
+  -c "reset run"
+
+# ST-Link with SWO (ITM @ 168MHz + FreeRTOS support)
+## [!] Needs adicional sources
+openocd -f interface/stlink.cfg -f target/stm32f4x.cfg \
+  -c "stm32f4x.cpu configure -rtos FreeRTOS" \ 
+  -c "init" \
+  -c "tpiu config internal /tmp/swo.log uart off 168000000" \
+  -c "itm port 0 on" \
+  -c "reset run"
+
+
+# SWO logs (`printf`)
+tail -f /tmp/swo.log | tr -cd '\11\12\15\40-\176'
+```
+
+
+## GDB
+
+The compiled binary needs to be flashed with `load`:
+
+```bash
+arm-none-eabi-gdb-17.2 -q \
+-ex 'target extended-remote localhost:3333' \
+-ex 'monitor reset halt' \
+-ex 'load' \
+-ex 'break main' \
+build/Debug/*elf
+```
+
+From `main` we can add breakpoints and execute `continue` until it hits them. To let the program running and perform a clean exit from GDB:
+
+```gdb
+monitor reset run
+```
+
+# Python SSL Server
+The PC host runs a slave server with TLS: `modbus_tls_server.py`.
+
+- SSL public certificate: `server.crt`
+- SSL private key: `server.key`
+
+
+The flashed ELF in the Master (STM32F4) includes the public certificate of the server as a C array in `Core/Inc/server_cert.h`. See `gen_cert.sh`
+
+Pymodbus allows us to simulate the holding registers in the slave. In the example the values are hardcoded as:
+
+
+```python
+    # Modbus holding registers
+    holding_registers = SimData(
+        address=0,
+        count=16,
+        values=[
+            100, 200, 300, 400,
+            500, 600, 700, 800,
+            900, 1000, 1100, 1200,
+            1300, 1400, 1500, 1600
+        ],
+        datatype=DataType.REGISTERS
+    )
+```
+
+With the MCU connected to the Ethernet port of the PC we capture the Modbus requests in the terminal. The master MCU sends read requests to the slave PC:
+
+```log
+10:07:09 DEBUG pymodbus.logging: Connected to server
+10:07:09 DEBUG pymodbus.logging: recv: 0x0 0x0 0x0 0x0 0x0 0x6 0x1 0x3 0x0 0x0 0x0 0x4 extra data:
+10:07:09 DEBUG pymodbus.logging: Processing: 0x0 0x0 0x0 0x0 0x0 0x6 0x1 0x3 0x0 0x0 0x0 0x4
+10:07:09 DEBUG pymodbus.logging: decoded PDU function_code(3 sub -1) -> ReadHoldingRegistersRequest(dev_id=0, transaction_id=0, address=0, count=4, bits=[], registers=[], status=1, retries=0)
+10:07:09 DEBUG pymodbus.logging: send: 0x0 0x0 0x0 0x0 0x0 0xb 0x1 0x3 0x8 0x0 0x64 0x0 0xc8 0x1 0x2c 0x1 0x90
+```

@@ -1,0 +1,9 @@
+# Build
+build/
+compile_commands.json
+
+# Private keys
+scripts/server.key
+
+# IDE local/cache
+.cache/

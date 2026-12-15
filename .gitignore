@@ -1,1 +1,15 @@
 CRYPT_test_0/
+
+build/
+
+# Python tooling
+.venv/
+__pycache__/
+*.py[cod]
+
+# TLS private keys
+*.key
+
+# Caches 
+.cache/
+*.launch
