@@ -12,8 +12,8 @@ The project iteratively builds up from bare-metal peripheral initialization to a
 * **Testing & Validation**: Python (Custom TCP/TLS test servers), Wireshark/tcpdump, GDB, SWO (ITM Data Console).
 
 ##  Repository Structure
-
-This repo is divided into modular experiments, demonstrating a diachronic implementation approach:
+###  Archived experiments branch
+This branch is divided into modular experiments, demonstrating a diachronic implementation approach:
 
 * `pingtest_01/` : Bare-metal PHY initialization and MAC configuration to achieve stable ICMP echo replies, with an UDP client on top of it sending messages.
 * `TCP_test/` : Implementation of the LwIP RAW API for polling-based TCP client transmission.
@@ -21,17 +21,19 @@ This repo is divided into modular experiments, demonstrating a diachronic implem
 * `LWIP_RTOS_v1/`: Integration of LwIP within a FreeRTOS scheduler. Features custom TCP client tasks using BSD Sockets and real-time stack usage monitoring to prevent overflow.
 * `LW_RTOS_TLS_v1/`: Full implementation of Transport Layer Security (TLS) over TCP. Integrates MbedTLS with custom hardware entropy polling (RNG) and custom BIO callbacks mapped to LwIP BSD sockets to resolve namespace conflicts.
 
+### Main branch
+Functional communication experiments in  `Examples\`
+
+* `F439_TLS_Master`: Modbus master requests FC3 (Read Registers) to host Slave with SSL authentication (Python Server). 
+
+
+
 ##  Methodology & Debugging 
-
-
-
-
-
 A core focus of this project is the systematic validation and profiling of embedded software behavior:
 
-* **Real-Time Profiling**: Utilized FreeRTOS Run Time and Stack Usage views via TIM1 asynchronous tracking to monitor task overhead during packet processing and optimize memory allocation.
-* **Network Packet Analysis**: Extensive use of `tcpdump` and Wireshark to analyze Three-way handshakes, ARP resolutions, and packet loss rates during hardware-in-the-loop tests.
-* **Low-Level I/O Retargeting**: Modified `syscalls.c` to redirect standard output (`printf`) to the SWO ITM port, enabling non-blocking string formatting and hex dumping for cryptographic verification (instead of using UART).
+* **Real-Time Profiling**: Utilized FreeRTOS Run Time and Stack Usage views via TIM11 asynchronous tracking to monitor task overhead during packet processing and optimize memory allocation. Added GDB support for thread tracking.
+* **Network Packet Analysis**: Extensive use of `tcpdump` and ITM logs to analyze handshakes, ARP resolutions, and packet loss rates during hardware-in-the-loop tests.
+* **Low-Level I/O Retargeting**: Modified `syscalls.c` to redirect standard output (`printf`) to the SWO ITM port, enabling non-blocking string formatting and hex dumping for cryptographic verification (instead of using UART). The printf logs through SWO/ITM allow a full CLI-based debug session.
 * **Python HIL Validation**: Developed custom Python asynchronous TCP and TLS servers running on the host machine to automate connection resets, evaluate network jitter, and validate the MbedTLS handshakes coming from the STM32 client.
 
 
@@ -39,8 +41,7 @@ The codebase in this repository follows a hybrid development approach, combining
 
 * **Boilerplate & Initialization:** Peripheral configuration, clock tree setup, and initial Hardware Abstraction Layer (HAL) code were generated using **STM32CubeMX**. This ensures baseline stability and adherence to STMicroelectronics hardware guidelines.
 * **Custom Implementation:** The core logic, including RTOS task scheduling, LwIP socket management, MbedTLS BIO callbacks, and hardware cryptographic integration, was implemented manually.
-* **Documentation & AI Assistance:** The custom networking and security layers were developed by strictly cross-referencing the official LwIP and MbedTLS documentation. **Gemini** was utilized as an AI pair-programming assistant to accelerate API exploration, troubleshoot complex build errors, and brainstorm architectural solutions during the integration of the middleware components.
+* **Documentation & AI Assistance:** The custom networking and security layers were developed by strictly cross-referencing the official LwIP and MbedTLS documentation. **Gemini** and **ChatGPT** were utilized as an AI pair-programming assistant to accelerate API exploration, troubleshoot complex build errors, and brainstorm architectural solutions during the integration of the middleware components. **Opencode** in agent mode and with filesystem access was used to analyse the repo and asist with git management, mainly using **Deepseek Flash v4.1**.
 
-> **Note:** A comprehensive [Implementation Report & Logbook](./logbook/report.md) detailing the step-by-step debugging processes, memory layout issues, and protocol analyses is maintained alongside the code.
 
 ![Development Roadmap](development_roadmap.svg)
