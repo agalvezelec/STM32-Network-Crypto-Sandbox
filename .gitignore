@@ -13,3 +13,7 @@ __pycache__/
 # Caches 
 .cache/
 *.launch
+
+# Prototype trees, kept out of the repo on purpose
+LWIP_RTOS_v1/
+LW_RTOS_TLS_v1/

@@ -54,6 +54,15 @@
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN Variables */
 extern modbusHandler_t modbusSlave;
+extern uint16_t ModbusCoils[1];
+
+/* App task: mirrors the Modbus coil image to the on-board LEDs */
+osThreadId_t ledTaskHandle;
+const osThreadAttr_t ledTask_attributes = {
+  .name = "ledTask",
+  .stack_size = 128 * 4,
+  .priority = (osPriority_t) osPriorityNormal,
+};
 /* USER CODE END Variables */
 /* Definitions for defaultTask */
 osThreadId_t defaultTaskHandle;
@@ -66,6 +75,7 @@ const osThreadAttr_t defaultTask_attributes = {
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
+void StartLedTask(void *argument);
 /* USER CODE END FunctionPrototypes */
 
 void StartDefaultTask(void *argument);
@@ -108,6 +118,7 @@ void MX_FREERTOS_Init(void) {
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
+  ledTaskHandle = osThreadNew(StartLedTask, NULL, &ledTask_attributes);
   /* USER CODE END RTOS_THREADS */
 
   /* USER CODE BEGIN RTOS_EVENTS */
@@ -150,6 +161,35 @@ void StartDefaultTask(void *argument)
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
 
+/* Set to GPIO_PIN_RESET/GPIO_PIN_SET if the LEDs are active low */
+#define MB_LED_ON  GPIO_PIN_SET
+#define MB_LED_OFF GPIO_PIN_RESET
+
+/**
+  * @brief  Mirrors Modbus coil bits to the on-board LEDs.
+  * Coil 0 -> LD1 (green, PB0), coil 1 -> LD2 (blue, PB7),
+  * coil 2 -> LD3 (red, PB14). Only the master writes the coils (FC05/FC15).
+  * @param  argument: Not used
+  * @retval None
+  */
+void StartLedTask(void *argument)
+{
+  (void)argument;
+
+  for (;;)
+  {
+    uint16_t coils = ModbusCoils[0];
+
+    HAL_GPIO_WritePin(LD1_GPIO_Port, LD1_Pin,
+                      (coils & (1u << 0)) ? MB_LED_ON : MB_LED_OFF);
+    HAL_GPIO_WritePin(LD2_GPIO_Port, LD2_Pin,
+                      (coils & (1u << 1)) ? MB_LED_ON : MB_LED_OFF);
+    HAL_GPIO_WritePin(LD3_GPIO_Port, LD3_Pin,
+                      (coils & (1u << 2)) ? MB_LED_ON : MB_LED_OFF);
+
+    osDelay(10);
+  }
+}
 
 /* USER CODE END Application */
 

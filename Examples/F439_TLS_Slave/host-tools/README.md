@@ -42,3 +42,9 @@ Received: 00 01 00 00 00 0b 01 03 08 00 64 00 c8 01 2c 01 90
 Registers: (100, 200, 300, 400)
 ```
 
+Interactive TUI (read registers, toggle LED coils):
+
+```bash
+MB_HOST=192.168.1.113 python modbus_tls_tui.py
+```
+

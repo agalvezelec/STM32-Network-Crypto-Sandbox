@@ -133,6 +133,11 @@ void Error_Handler(void);
 #define MB_STATIC_GATEWAY "192.168.7.1"
 #endif
 
+/* TCP port the Modbus slave listens on */
+#ifndef MB_SLAVE_PORT
+#define MB_SLAVE_PORT 502
+#endif
+
 /* USER CODE END Private defines */
 
 #ifdef __cplusplus

@@ -1,4 +1,3 @@
-
 import os
 import socket
 import ssl
@@ -7,11 +6,38 @@ import struct
 # With DHCP, pass the address shown in the router/SWO log:
 #   MB_HOST=192.168.1.113 python3 modbus_tls_masterPC.py
 HOST = os.environ.get("MB_HOST") or os.environ.get("HOST") or "192.168.7.2"
-PORT = 502
+PORT = os.environ.get("MB_PORT") or os.environ.get("PORT") or "502"
+#PORT = 502
+UNIT_ID = 1
 
 context = ssl.create_default_context(cafile="server.crt")
 context.minimum_version = ssl.TLSVersion.TLSv1_2
 context.maximum_version = ssl.TLSVersion.TLSv1_2
+
+
+def recv_exact(sock, size):
+    data = b""
+    while len(data) < size:
+        chunk = sock.recv(size - len(data))
+        if not chunk:
+            raise ConnectionError("connection closed by peer")
+        data += chunk
+    return data
+
+
+def modbus_request(tls_conn, txid, function, address, value):
+    """Send one FC01/FC03/FC05 request and return the full MBAP response."""
+    request = struct.pack(
+        ">HHHBBHH", txid, 0, 6, UNIT_ID, function, address, value
+    )
+    tls_conn.sendall(request)
+    header = recv_exact(tls_conn, 7)
+    length = struct.unpack(">H", header[4:6])[0]
+    response = header + recv_exact(tls_conn, length - 1)
+    print(f"TX {request.hex(' ')}")
+    print(f"RX {response.hex(' ')}")
+    return response
+
 
 print(f"Connecting to {HOST}:{PORT} ...")
 
@@ -26,24 +52,30 @@ with conn as conn:
     with context.wrap_socket(
         conn, server_hostname="modbus-slave.local"
     ) as tls_conn:
-
         print("TLS established:", tls_conn.version())
 
-        # Modbus TCP: FC03, Unit ID 1, dirección 0, cantidad 4
-        request = struct.pack(
-            ">HHHBBHH",
-            1, 0, 6, 1, 3, 0, 4
-        )
-
-        tls_conn.sendall(request)
-        print("Sent:", request.hex(" "))
-
-        response = tls_conn.recv(1024)
-        print("Received:", response.hex(" "))
-
-        if len(response) >= 13 and response[7] == 3:
+        # FC03: read 4 holding registers at address 0
+        response = modbus_request(tls_conn, 1, 3, 0, 4)
+        if len(response) >= 17 and response[7] == 3:
             registers = struct.unpack(">4H", response[9:17])
-            print("Registers:", registers)
+            print("Holding registers:", registers)
+
+        # FC15: write 3 coils (0..2) ON in one request
+        request = struct.pack(
+            ">HHHBBHHBB", 2, 0, 8, UNIT_ID, 15, 0, 3, 1, 0x07
+        )
+        tls_conn.sendall(request)
+        header = recv_exact(tls_conn, 7)
+        length = struct.unpack(">H", header[4:6])[0]
+        response = header + recv_exact(tls_conn, length - 1)
+        print(f"TX {request.hex(' ')}")
+        print(f"RX {response.hex(' ')}")
+
+        # FC01: read back coils 0..2
+        response = modbus_request(tls_conn, 3, 1, 0, 3)
+        if len(response) >= 10 and response[7] == 1:
+            coils = response[9]
+            print("Coils:", [bool(coils & (1 << i)) for i in range(3)])
 
         # Graceful TLS shutdown: send close_notify and wait for the peer alert
         try:

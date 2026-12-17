@@ -32,10 +32,32 @@
 #include <stdio.h>
 
 #include "lwip/ip4_addr.h"
+#include "lwip/netif.h"
+
+/**
+  * @brief Prints IPv4 address, gateway, netmask, port and MAC to SWO.
+  * @param netif network interface
+  * @param mode  "static" or "DHCP"
+  * @param port  Modbus TCP port
+  */
+static void log_network(struct netif *netif, const char *mode, uint16_t port)
+{
+  char ip[16], gw[16], mask[16];
+  const uint8_t *mac = netif->hwaddr;
+
+  ip4addr_ntoa_r(netif_ip4_addr(netif), ip, sizeof(ip));
+  ip4addr_ntoa_r(netif_ip4_gw(netif), gw, sizeof(gw));
+  ip4addr_ntoa_r(netif_ip4_netmask(netif), mask, sizeof(mask));
+
+  printf("Network %s: IP=%s GW=%s MASK=%s PORT=%u MAC=%02X:%02X:%02X:%02X:%02X:%02X\r\n",
+         mode, ip, gw, mask, (unsigned)port,
+         (unsigned)mac[0], (unsigned)mac[1], (unsigned)mac[2],
+         (unsigned)mac[3], (unsigned)mac[4], (unsigned)mac[5]);
+}
 
 #if MB_USE_DHCP
 /**
-  * @brief Logs the IPv4 address assigned to the interface.
+  * @brief Logs the IPv4 configuration when the interface status changes.
   * Called by lwIP when the interface status changes (link up/down or lease).
   * @param netif the network interface
   */
@@ -43,7 +65,7 @@ static void ethernet_netif_status_updated(struct netif *netif)
 {
   if (netif_is_up(netif) && !ip4_addr_isany_val(*netif_ip4_addr(netif)))
   {
-    printf("IPv4 address: %s\r\n", ip4addr_ntoa(netif_ip4_addr(netif)));
+    log_network(netif, "DHCP", MB_SERVER_PORT);
   }
 }
 #endif
@@ -129,6 +151,11 @@ void MX_LWIP_Init(void)
 #if MB_USE_DHCP
   /* Obtain the IPv4 address from a DHCP server */
   netif_set_status_callback(&gnetif, ethernet_netif_status_updated);
+  printf("Network DHCP: IP=0.0.0.0 GW=0.0.0.0 MASK=0.0.0.0 PORT=%u MAC=%02X:%02X:%02X:%02X:%02X:%02X awaiting lease\r\n",
+         (unsigned)MB_SERVER_PORT,
+         (unsigned)gnetif.hwaddr[0], (unsigned)gnetif.hwaddr[1],
+         (unsigned)gnetif.hwaddr[2], (unsigned)gnetif.hwaddr[3],
+         (unsigned)gnetif.hwaddr[4], (unsigned)gnetif.hwaddr[5]);
 
   if (dhcp_start(&gnetif) != ERR_OK)
   {
@@ -145,13 +172,12 @@ void MX_LWIP_Init(void)
       ip4addr_aton(MB_STATIC_GATEWAY, &static_gateway))
   {
     netif_set_addr(&gnetif, &static_ip, &static_netmask, &static_gateway);
+    log_network(&gnetif, "static", MB_SERVER_PORT);
   }
   else
   {
     printf("Invalid static address\r\n");
   }
-
-  printf("Static IPv4 address: %s\r\n", ip4addr_ntoa(netif_ip4_addr(&gnetif)));
 #endif
 /* USER CODE END 3 */
 }

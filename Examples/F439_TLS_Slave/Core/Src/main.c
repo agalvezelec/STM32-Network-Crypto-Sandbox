@@ -57,6 +57,8 @@ uint16_t ModbusDATA[16] = {
     900, 1000, 1100, 1200,
     1300, 1400, 1500, 1600
 };
+/* Coil image: bit 0 = LD1 (green), bit 1 = LD2 (blue), bit 2 = LD3 (red) */
+uint16_t ModbusCoils[1] = {0};
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -130,8 +132,12 @@ modbusSlave.u16regs = ModbusDATA;
 modbusSlave.u16regsize =
     sizeof(ModbusDATA) / sizeof(ModbusDATA[0]);
 
+modbusSlave.u16coils = ModbusCoils;
+modbusSlave.u16coilsStartAdd = 0;
+modbusSlave.u16coilsNregs = sizeof(ModbusCoils) / sizeof(ModbusCoils[0]);
+
 modbusSlave.xTypeHW = TCP_HW;
-modbusSlave.uTcpPort = 502;
+modbusSlave.uTcpPort = MB_SLAVE_PORT;
 
 /* Initialize Modbus slave */
 ModbusInit(&modbusSlave);

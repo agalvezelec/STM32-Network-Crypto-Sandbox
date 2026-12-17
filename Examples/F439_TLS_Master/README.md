@@ -22,7 +22,7 @@
     - `MB_USE_DHCP` (default `ON`): get the address from DHCP; `OFF` uses `MB_STATIC_IP` (default 192.168.7.2), `MB_STATIC_NETMASK` and `MB_STATIC_GATEWAY`
     - `MB_SERVER_IP` (default `192.168.7.1`) and `MB_SERVER_PORT` (default `5000`): PC TLS server
     - Override from the build: `cmake --preset Debug -DMB_USE_DHCP=OFF -DMB_SERVER_IP=10.0.0.5`
-- The assigned address is printed on the SWO log as `IPv4 address: x.x.x.x`. Reserve a fixed address for each board MAC in the router.
+- On boot the SWO log prints IP, gateway, netmask, port and MAC, for example `Network DHCP: IP=192.168.7.2 GW=192.168.7.1 MASK=255.255.255.0 PORT=5000 MAC=00:80:E1:00:00:00` (`PORT` is `MB_SERVER_PORT`). Reserve a fixed address for each board MAC in the router.
 
 # Compile
 Add sources to `CMakeLists.txt` and run: 
