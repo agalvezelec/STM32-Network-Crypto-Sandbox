@@ -7,6 +7,15 @@
 
 #include "cmsis_os2.h"
 
+#include "ModbusConfig.h"
+
+/* Verbose traces, controlled by MODBUS_DEBUG_LEVEL (see ModbusConfig.h) */
+#if MODBUS_DEBUG_LEVEL >= 1
+#define TLS_LOG_TRACE(...) printf(__VA_ARGS__)
+#else
+#define TLS_LOG_TRACE(...) ((void)0)
+#endif
+
 int TLS_ClientInit(void)
 {
     int ret;
@@ -29,14 +38,14 @@ int TLS_ClientHandshake(void)
 {
     int ret;
 
-    printf("TLS: entering handshake\r\n");
+    TLS_LOG_TRACE("TLS: entering handshake\r\n");
 
     do
     {
         ret = mbedtls_ssl_handshake(&ssl);
 
-        printf("TLS handshake ret = %d (0x%04X)\r\n",
-               ret, (unsigned int)(-ret));
+        TLS_LOG_TRACE("TLS handshake ret = %d (0x%04X)\r\n",
+                      ret, (unsigned int)(-ret));
 
         if (ret == MBEDTLS_ERR_SSL_WANT_READ ||
             ret == MBEDTLS_ERR_SSL_WANT_WRITE)
@@ -48,7 +57,7 @@ int TLS_ClientHandshake(void)
              ret == MBEDTLS_ERR_SSL_WANT_WRITE);
 
     if (ret == 0)
-        printf("TLS handshake successful\r\n");
+        TLS_LOG_TRACE("TLS handshake successful\r\n");
     else
         printf("TLS handshake failed: -0x%04X\r\n",
                (unsigned int)(-ret));

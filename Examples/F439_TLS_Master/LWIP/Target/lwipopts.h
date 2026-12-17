@@ -31,6 +31,14 @@
 /* Within 'USER CODE' section, code will be kept by default at each generation */
 /* USER CODE BEGIN 0 */
 
+/* Network configuration is in Core/Inc/main.h (MB_USE_DHCP, MB_STATIC_IP...) */
+#if MB_USE_DHCP
+/* lwIP DHCP client (opt.h default: 0) */
+#define LWIP_DHCP 1
+/* Notify the application when the address changes, to log the leased address */
+#define LWIP_NETIF_STATUS_CALLBACK 1
+#endif
+
 /* USER CODE END 0 */
 
 #ifdef __cplusplus

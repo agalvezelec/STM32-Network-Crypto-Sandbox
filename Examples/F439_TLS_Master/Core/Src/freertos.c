@@ -174,10 +174,12 @@ void StartTask02(void *argument)
     telegram.u16CoilsNo = 4;
     telegram.u16reg = ModbusDATA;
 
-    IP_ADDR4((ip4_addr_t *)&telegram.xIpAddress,
-             192, 168, 7, 1);
+    if (!ip4addr_aton(MB_SERVER_IP, (ip4_addr_t *)&telegram.xIpAddress))
+    {
+        printf("Invalid server address: %s\r\n", MB_SERVER_IP);
+    }
 
-    telegram.u16Port = 5000;
+    telegram.u16Port = MB_SERVER_PORT;
     telegram.u8clientID = 0;
 
     for (;;)

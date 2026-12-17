@@ -36,6 +36,16 @@
 #define ENABLE_USART_DMA 0
 #endif
 
+/*
+ * Verbose traces, controlled by MODBUS_DEBUG_LEVEL (see ModbusConfig.h).
+ * MB_LOG_TRACE: connection details and low level diagnostics.
+ */
+#if MODBUS_DEBUG_LEVEL >= 1
+#define MB_LOG_TRACE(...) printf(__VA_ARGS__)
+#else
+#define MB_LOG_TRACE(...) ((void)0)
+#endif
+
 #define bitRead(value, bit) (((value) >> (bit)) & 0x01)
 #define bitSet(value, bit) ((value) |= (1UL << (bit)))
 #define bitClear(value, bit) ((value) &= ~(1UL << (bit)))
@@ -59,7 +69,7 @@ const osThreadAttr_t myTaskModbusA_attributes = {
 const osThreadAttr_t myTaskModbusA_attributesTCP = {
     .name = "TaskModbusSlave",
     .priority = (osPriority_t) osPriorityNormal,
-    .stack_size = 256 * 6
+    .stack_size = 8192
 };
 
 
@@ -663,115 +673,274 @@ void vTimerCallbackTimeout(TimerHandle_t xTimer)
 #if ENABLE_TCP ==1
 
 /**
- * @brief Waits for an incoming TCP connection and receives one Modbus TCP frame (slave).
- * Uses a round-robin slot allocator across NUMBERTCPCONN connection slots.
- * Accepts new connections on free slots, applies an aging/timeout algorithm to
- * idle connections, and parses the MBAP header to fill modH->u8Buffer.
- * @param modH  Pointer to the slave modbusHandler_t structure
- * @return true if a valid Modbus TCP frame was received, false otherwise
+ * @brief True when a TLS read or write ended because the connection was closed.
+ *
+ * Covers a negotiated close_notify, the transport EOF reported by the BIO
+ * (lwIP ERR_CLSD) and a zero return from mbedTLS. Used to report a plain
+ * disconnection without confusing it with a protocol or network error.
+ *
+ * @param ret Value returned by mbedtls_ssl_read()/mbedtls_ssl_write().
+ * @return true if the connection is closed.
+ */
+static bool TLS_ConnectionClosed(int ret)
+{
+    return (ret == 0) ||
+           (ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) ||
+           (ret == MBEDTLS_ERR_SSL_CONN_EOF);
+}
+
+/**
+ * @brief Logs the outcome of a TLS read.
+ *
+ * Prints an informational message when the peer closed the connection and an
+ * error message for any other failure.
+ *
+ * @param ret Value returned by the TLS read.
+ */
+static void TLS_LogReadResult(int ret)
+{
+    if (TLS_ConnectionClosed(ret))
+        printf("TLS connection closed by peer\r\n");
+    else if (ret == MBEDTLS_ERR_SSL_TIMEOUT)
+        printf("TLS receive timeout\r\n");
+    else
+        printf("TLS receive error: -0x%04X\r\n", (unsigned int)(-ret));
+}
+
+/**
+ * @brief Reads exactly @p len bytes from a TLS session.
+ *
+ * mbedTLS may return short reads; this helper retries on WANT_READ /
+ * WANT_WRITE / TIMEOUT for up to 5 seconds so callers can read a fixed-size
+ * MBAP header or PDU in one call.
+ *
+ * @param ssl TLS session to read from.
+ * @param buf Destination buffer.
+ * @param len Number of bytes to read.
+ * @return Number of bytes read, or a negative mbedTLS error code.
+ */
+static int TLS_ReadExact(mbedtls_ssl_context *ssl,
+                         unsigned char *buf,
+                         size_t len)
+{
+    size_t received = 0;
+    int ret;
+    uint32_t start = osKernelGetTickCount();
+
+    while (received < len)
+    {
+        ret = mbedtls_ssl_read(ssl, buf + received, len - received);
+
+        if (ret > 0)
+        {
+            received += (size_t)ret;
+        }
+        else if (ret == MBEDTLS_ERR_SSL_WANT_READ ||
+                 ret == MBEDTLS_ERR_SSL_WANT_WRITE ||
+                 ret == MBEDTLS_ERR_SSL_TIMEOUT)
+        {
+            osDelay(1);
+
+            if ((osKernelGetTickCount() - start) >= 5000)
+                return MBEDTLS_ERR_SSL_TIMEOUT;
+        }
+        else
+        {
+            return ret;
+        }
+    }
+
+    return (int)received;
+}
+
+/**
+ * @brief Initializes the TLS session for a connection accepted by the slave.
+ *
+ * Uses the already configured SSL context (server endpoint) and binds it to
+ * the lwIP/netconn BIO of the given connection slot.
+ *
+ * @param clientconn Connection slot whose netconn is already accepted.
+ * @return 0 on success, or a negative mbedTLS error code on failure.
+ */
+static int TLS_InitServerSession(tcpclients_t *clientconn)
+{
+    int ret;
+
+    mbedtls_ssl_init(&clientconn->ssl);
+
+    ret = mbedtls_ssl_setup(&clientconn->ssl, &conf);
+
+    if (ret != 0)
+    {
+        printf("SSL setup error: -0x%04X\r\n", (unsigned int)(-ret));
+        return ret;
+    }
+
+    clientconn->tls_initialized = true;
+
+    clientconn->tls_bio.conn = clientconn->conn;
+    clientconn->tls_bio.rx_netbuf = NULL;
+    clientconn->tls_bio.rx_offset = 0;
+
+    mbedtls_ssl_set_bio(&clientconn->ssl,
+                        &clientconn->tls_bio,
+                        tls_netconn_send,
+                        tls_netconn_recv,
+                        NULL);
+
+    return 0;
+}
+
+/**
+ * @brief Waits for and parses one Modbus TCP request over TLS (slave side).
+ *
+ * Accepts a new connection if the selected slot is free, performs the TLS
+ * server handshake, then reads one complete MBAP header + PDU into
+ * modH->u8Buffer. The two trailing dummy bytes keep the frame layout
+ * compatible with the RTU/ASCII parser.
+ *
+ * @param modH Pointer to the Modbus handler.
+ * @return true when a complete, valid Modbus TCP request was received.
  */
 bool TCPwaitConnData(modbusHandler_t *modH)
 {
-  struct netbuf *inbuf;
-  err_t recv_err, accept_err;
-  char* buf;
-  uint16_t buflen;
-  uint16_t uLength;
-  bool xTCPvalid;
-  xTCPvalid = false;
-  tcpclients_t *clientconn;
+    tcpclients_t *clientconn;
+    err_t accept_err;
+    uint8_t header[7];
+    uint16_t uLength;
+    int ret;
+    uint32_t handshake_start;
 
-  //select the next connection slot to work with using round-robin
-  modH->newconnIndex++;
-  if (modH->newconnIndex >= NUMBERTCPCONN)
-  {
-	  modH->newconnIndex = 0;
-  }
-  clientconn = &modH->newconns[modH->newconnIndex];
+    /* Select next connection slot */
+    modH->newconnIndex++;
 
+    if (modH->newconnIndex >= NUMBERTCPCONN)
+        modH->newconnIndex = 0;
 
-  //NULL means there is a free connection slot, so we can accept an incoming client connection
-  if (clientconn->conn == NULL){
-      /* accept any incoming connection */
-	  accept_err = netconn_accept(modH->conn, &clientconn->conn);
-	  if(accept_err != ERR_OK)
-	  {
-		  // not valid incoming connection at this time
-		  //ModbusCloseConn(clientconn->conn);
-		  ModbusCloseConnNull(modH);
-		  return xTCPvalid;
-      }
-	  else
-	  {
-		  clientconn->aging=0;
-	  }
+    clientconn = &modH->newconns[modH->newconnIndex];
 
-  }
+    /* Accept a new TCP connection */
+    if (clientconn->conn == NULL)
+    {
+        accept_err = netconn_accept(modH->conn, &clientconn->conn);
 
-  netconn_set_recvtimeout(clientconn->conn ,  modH->u16timeOut);
-  recv_err = netconn_recv(clientconn->conn, &inbuf);
+        if (accept_err != ERR_OK)
+            return false;
 
-  if (recv_err == ERR_CLSD) //the connection was closed
-  {
-	  //Close and clean the connection
-	  //ModbusCloseConn(clientconn->conn);
-	  ModbusCloseConnNull(modH);
+        clientconn->aging = 0;
 
-	  clientconn->aging = 0;
-	  return xTCPvalid;
+        netconn_set_recvtimeout(clientconn->conn, modH->u16timeOut);
+        netconn_set_sendtimeout(clientconn->conn, modH->u16timeOut);
 
-  }
+        /* Initialize TLS server session */
+        ret = TLS_InitServerSession(clientconn);
 
-  if (recv_err == ERR_TIMEOUT) //No new data
-   {
- 	  //continue the aging process
-	  modH->newconns[modH->newconnIndex].aging++;
+        if (ret != 0)
+        {
+            printf("TLS server initialization error: -0x%04X\r\n",
+                   (unsigned int)(-ret));
 
-	  // if the connection is old enough and inactive close and clean it up
-	  if (modH->newconns[modH->newconnIndex].aging >= TCPAGINGCYCLES)
-	  {
-		  //ModbusCloseConn(clientconn->conn);
-		  ModbusCloseConnNull(modH);
-		  clientconn->aging = 0;
-	  }
+            ModbusCloseConnNull(modH);
+            return false;
+        }
 
- 	  return xTCPvalid;
+        /* TLS handshake with 5-second global timeout */
+        handshake_start = osKernelGetTickCount();
 
-   }
+        do
+        {
+            ret = mbedtls_ssl_handshake(&clientconn->ssl);
 
-  if (recv_err == ERR_OK)
-  {
-      if (netconn_err(clientconn->conn) == ERR_OK)
-      {
-    	  /* Read the data from the port, blocking if nothing yet there.
-    	  We assume the request (the part we care about) is in one netbuf */
-   	      netbuf_data(inbuf, (void**)&buf, &buflen);
-		  if (buflen>11) // minimum frame size for modbus TCP
-		  {
-			  if(buf[2] == 0 || buf[3] == 0 ) //validate protocol ID
-			  {
-			  	  uLength = (buf[4]<<8 & 0xff00) | buf[5];
-			  	  if(uLength< (MAX_BUFFER-2)  && (uLength + 6) <= buflen)
-			   	  {
-			          for(int i = 0; i < uLength; i++)
-			          {
-			        	  modH->u8Buffer[i] = buf[i+6];
-			          }
-			          modH->u16TransactionID = (buf[0]<<8 & 0xff00) | buf[1];
-			          modH->u8BufferSize = uLength + 2; //add 2 dummy bytes for CRC
-			          xTCPvalid = true; // we have data for the modbus slave
+            if (ret == MBEDTLS_ERR_SSL_WANT_READ ||
+                ret == MBEDTLS_ERR_SSL_WANT_WRITE ||
+                ret == MBEDTLS_ERR_SSL_TIMEOUT)
+            {
+                osDelay(1);
 
-			      }
-			  }
+                if ((osKernelGetTickCount() - handshake_start) >= 5000)
+                {
+                    ret = MBEDTLS_ERR_SSL_TIMEOUT;
+                    break;
+                }
+            }
 
-		  }
-		  netbuf_delete(inbuf); // delete the buffer always
-		  clientconn->aging = 0; //reset the aging counter
-	   }
-   }
+        } while (ret == MBEDTLS_ERR_SSL_WANT_READ ||
+                 ret == MBEDTLS_ERR_SSL_WANT_WRITE ||
+                 ret == MBEDTLS_ERR_SSL_TIMEOUT);
 
-  return xTCPvalid;
+        if (ret != 0)
+        {
+            printf("TLS handshake error: -0x%04X\r\n",
+                   (unsigned int)(-ret));
 
+            ModbusCloseConnNull(modH);
+            return false;
+        }
+
+        printf("TLS server handshake established\r\n");
+    }
+
+    /* Read the 7-byte MBAP header */
+    ret = TLS_ReadExact(&clientconn->ssl, header, sizeof(header));
+
+    if (ret <= 0)
+    {
+        TLS_LogReadResult(ret);
+
+        /* ModbusCloseConnNull() answers with the close_notify alert */
+        ModbusCloseConnNull(modH);
+        return false;
+    }
+
+    /* Validate MBAP Protocol ID */
+    if (header[2] != 0 || header[3] != 0)
+    {
+        printf("Invalid Modbus TCP Protocol ID\r\n");
+        ModbusCloseConnNull(modH);
+        return false;
+    }
+
+    /* MBAP Length includes Unit ID and PDU */
+    uLength = ((uint16_t)header[4] << 8) | header[5];
+
+    if (uLength < 2 || uLength > (MAX_BUFFER - 2))
+    {
+        printf("Invalid Modbus TCP Length: %u\r\n", uLength);
+        ModbusCloseConnNull(modH);
+        return false;
+    }
+
+    /* Copy Unit ID */
+    modH->u8Buffer[0] = header[6];
+
+    /* Read remaining PDU bytes */
+    ret = TLS_ReadExact(&clientconn->ssl,
+                        &modH->u8Buffer[1],
+                        uLength - 1);
+
+    if (ret <= 0)
+    {
+        TLS_LogReadResult(ret);
+
+        /* ModbusCloseConnNull() answers with the close_notify alert */
+        ModbusCloseConnNull(modH);
+        return false;
+    }
+
+    /* Transaction ID */
+    modH->u16TransactionID =
+        ((uint16_t)header[0] << 8) | header[1];
+
+    /* Two dummy CRC bytes required by the Modbus parser */
+    modH->u8Buffer[uLength] = 0;
+    modH->u8Buffer[uLength + 1] = 0;
+
+    modH->u8BufferSize = uLength + 2;
+    modH->u16InCnt++;
+
+    clientconn->aging = 0;
+
+    return true;
 }
 
 
@@ -834,6 +1003,8 @@ void StartTaskModbusSlave(void *argument)
 #if ENABLE_TCP == 1
     if (modH->xTypeHW == TCP_HW)
     {
+        /* Wait until the application has initialized lwIP (see freertos.c) */
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         TCPinitserver(modH);
     }
 #endif
@@ -1074,6 +1245,26 @@ void ModbusCloseConnNull(modbusHandler_t *modH)
 
     if (clientconn->tls_initialized)
     {
+        /* Notify the peer that the TLS session is going to be closed.
+         * Best effort: the peer may have closed the connection already, so
+         * the alert is retried for a bounded time and errors are ignored. */
+        if (clientconn->conn != NULL)
+        {
+            int ret;
+            uint32_t start = osKernelGetTickCount();
+
+            do
+            {
+                ret = mbedtls_ssl_close_notify(&clientconn->ssl);
+
+                if (ret == MBEDTLS_ERR_SSL_WANT_READ ||
+                    ret == MBEDTLS_ERR_SSL_WANT_WRITE)
+                    osDelay(1);
+                else
+                    break;
+            } while ((osKernelGetTickCount() - start) < 1000);
+        }
+
         mbedtls_ssl_free(&clientconn->ssl);
         clientconn->tls_initialized = false;
     }
@@ -1276,7 +1467,7 @@ static  mb_err_op_t TCPconnectserver(modbusHandler_t * modH, modbus_t *telegram)
 	      }
 
 
-       printf("TCP connect OK: pcb state=%d, local port=%u, remote port=%u\r\n",
+       MB_LOG_TRACE("TCP connect OK: pcb state=%d, local port=%u, remote port=%u\r\n",
        (int)clientconn->conn->pcb.tcp->state,
        (unsigned int)clientconn->conn->pcb.tcp->local_port,
        (unsigned int)clientconn->conn->pcb.tcp->remote_port);
@@ -1385,6 +1576,11 @@ static mb_err_op_t TCPgetRxBuffer(modbusHandler_t *modH)
         {
             osDelay(1);
         }
+        else if (TLS_ConnectionClosed(ret))
+        {
+            TLS_LogReadResult(ret);
+            return ERR_CONN;
+        }
         else
         {
             printf("Modbus TLS read header error: -0x%04X\r\n",
@@ -1424,6 +1620,11 @@ static mb_err_op_t TCPgetRxBuffer(modbusHandler_t *modH)
                  ret == MBEDTLS_ERR_SSL_WANT_WRITE)
         {
             osDelay(1);
+        }
+        else if (TLS_ConnectionClosed(ret))
+        {
+            TLS_LogReadResult(ret);
+            return ERR_CONN;
         }
         else
         {
@@ -2115,6 +2316,13 @@ else if(modH->xTypeHW == TCP_HW)
     tcpclients_t *clientconn =
         &modH->newconns[modH->newconnIndex];
 
+    /* The session may already be closed after a previous error */
+    if (clientconn->conn == NULL || !clientconn->tls_initialized)
+    {
+        modH->u8BufferSize = 0;
+        return ERR_TIME_OUT;
+    }
+
     u8MBAPheader[0] = highByte(modH->u16TransactionID);
     u8MBAPheader[1] = lowByte(modH->u16TransactionID);
     u8MBAPheader[2] = 0;
@@ -2128,6 +2336,8 @@ else if(modH->xTypeHW == TCP_HW)
     totalLength = 6 + modH->u8BufferSize;
     txLength = 0;
 
+    uint32_t start = osKernelGetTickCount();
+
     while (txLength < totalLength)
     {
         ret = mbedtls_ssl_write(&clientconn->ssl,
@@ -2139,19 +2349,34 @@ else if(modH->xTypeHW == TCP_HW)
             txLength += (size_t)ret;
         }
         else if (ret == MBEDTLS_ERR_SSL_WANT_READ ||
-                 ret == MBEDTLS_ERR_SSL_WANT_WRITE)
+                 ret == MBEDTLS_ERR_SSL_WANT_WRITE ||
+                 ret == MBEDTLS_ERR_SSL_TIMEOUT)
         {
+            if ((osKernelGetTickCount() - start) >= 5000)
+            {
+                ret = MBEDTLS_ERR_SSL_TIMEOUT;
+                break;
+            }
+
             osDelay(1);
         }
         else
         {
+            break;
+        }
+    }
+
+    if (txLength < totalLength)
+    {
+        if (TLS_ConnectionClosed(ret))
+            printf("TLS connection closed by peer\r\n");
+        else
             printf("Modbus TLS write error: -0x%04X\r\n",
                    (unsigned int)(-ret));
 
-            ModbusCloseConnNull(modH);
-            modH->u8BufferSize = 0;
-            return ERR_TIME_OUT;
-        }
+        ModbusCloseConnNull(modH);
+        modH->u8BufferSize = 0;
+        return ERR_TIME_OUT;
     }
 
         if ((modH->uModbusType == MB_MASTER) &&

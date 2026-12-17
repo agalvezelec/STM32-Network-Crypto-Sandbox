@@ -110,6 +110,38 @@ void Error_Handler(void);
 
 /* USER CODE BEGIN Private defines */
 
+/* Network configuration. Every value can be overridden from the build system,
+ * for example:
+ *   cmake --preset Debug -DMB_USE_DHCP=OFF -DMB_SERVER_IP=10.0.0.5
+ */
+
+/* MCU IPv4 address source: 1 = DHCP (default), 0 = static address below */
+#ifndef MB_USE_DHCP
+#define MB_USE_DHCP 1
+#endif
+
+/* Static address, used when MB_USE_DHCP is 0 */
+#ifndef MB_STATIC_IP
+#define MB_STATIC_IP "192.168.7.2"
+#endif
+
+#ifndef MB_STATIC_NETMASK
+#define MB_STATIC_NETMASK "255.255.255.0"
+#endif
+
+#ifndef MB_STATIC_GATEWAY
+#define MB_STATIC_GATEWAY "192.168.7.1"
+#endif
+
+/* IPv4 address and port of the PC TLS server (Modbus slave) */
+#ifndef MB_SERVER_IP
+#define MB_SERVER_IP "192.168.7.1"
+#endif
+
+#ifndef MB_SERVER_PORT
+#define MB_SERVER_PORT 5000
+#endif
+
 /* USER CODE END Private defines */
 
 #ifdef __cplusplus

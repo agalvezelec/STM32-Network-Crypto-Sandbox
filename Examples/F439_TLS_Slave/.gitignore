@@ -1,0 +1,14 @@
+# Build
+build/
+compile_commands.json
+
+# Generated TLS credentials (contain the private key)
+Core/Inc/server_cert.h
+host-tools/server.key
+
+# IDE local/cache
+.cache/
+*.launch
+
+# Compiler stack-usage artifacts
+*.su

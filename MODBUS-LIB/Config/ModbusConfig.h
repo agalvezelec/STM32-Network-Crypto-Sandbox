@@ -29,6 +29,19 @@
 #define MAX_M_HANDLERS 2    //Maximum number of modbus handlers that can work concurrently
 #define MAX_TELEGRAMS 2     //Max number of Telegrams in master queue
 
+/*
+ * Verbose traces over the SWO log (printf). Only essential messages are
+ * printed with the default value:
+ *   0 = essential only: TLS session established/closed and every error
+ *   1 = traces: connection details, per-attempt handshake results and low
+ *       level netconn BIO errors
+ *   2 = everything, including the byte level BIO traffic
+ * It can also be overridden from the build system: -DMODBUS_DEBUG_LEVEL=2
+ */
+#ifndef MODBUS_DEBUG_LEVEL
+#define MODBUS_DEBUG_LEVEL 0
+#endif
+
 #if ENABLE_TCP == 1
 #define NUMBERTCPCONN   4   // Maximum number of simultaneous client connections, it should be equal or less than LWIP configuration
 #define TCPAGINGCYCLES	1000 // Number of times the server will check for a incoming request before closing the connection for inactivity

@@ -3,6 +3,24 @@
 
 #include "lwip/priv/api_msg.h"
 
+#include "ModbusConfig.h"
+
+/*
+ * Debug traces, controlled by MODBUS_DEBUG_LEVEL (see ModbusConfig.h).
+ * BIO_LOG_TRACE: low level errors. BIO_LOG_IO: byte level traffic.
+ */
+#if MODBUS_DEBUG_LEVEL >= 1
+#define BIO_LOG_TRACE(...) printf(__VA_ARGS__)
+#else
+#define BIO_LOG_TRACE(...) ((void)0)
+#endif
+
+#if MODBUS_DEBUG_LEVEL >= 2
+#define BIO_LOG_IO(...) printf(__VA_ARGS__)
+#else
+#define BIO_LOG_IO(...) ((void)0)
+#endif
+
 int tls_netconn_send(void *ctx,
                      const unsigned char *buf,
                      size_t len)
@@ -31,7 +49,11 @@ int tls_netconn_send(void *ctx,
     if (err == ERR_TIMEOUT)
         return MBEDTLS_ERR_SSL_TIMEOUT;
 
-    printf("BIO send error: %d\r\n", (int)err);
+    /* Peer closed the connection: tell mbedTLS instead of an opaque -1 */
+    if (err == ERR_CLSD)
+        return MBEDTLS_ERR_SSL_CONN_EOF;
+
+    BIO_LOG_TRACE("BIO send error: %d\r\n", (int)err);
 
     return -1;
 }
@@ -45,8 +67,8 @@ int tls_netconn_recv(void *ctx,
     u16_t to_copy;
     u16_t copied;
 
-    printf("BIO recv: len=%u, netbuf=%p\r\n",
-           (unsigned int)len, (void *)tls_ctx->rx_netbuf);
+    BIO_LOG_IO("BIO recv: len=%u, netbuf=%p\r\n",
+               (unsigned int)len, (void *)tls_ctx->rx_netbuf);
 
     /* Obtener un netbuf si no tenemos datos pendientes */
     if (tls_ctx->rx_netbuf == NULL)
@@ -59,9 +81,15 @@ int tls_netconn_recv(void *ctx,
         if (err == ERR_TIMEOUT)
             return MBEDTLS_ERR_SSL_TIMEOUT;
 
+        /* Peer closed the connection (TCP FIN without close_notify).
+         * Returning zero makes mbedTLS treat it as a plain EOF, so a normal
+         * disconnection is not confused with a protocol error. */
+        if (err == ERR_CLSD)
+            return 0;
+
         if (err != ERR_OK)
         {
-            printf("BIO recv netconn error: %d\r\n", (int)err);
+            BIO_LOG_TRACE("BIO recv netconn error: %d\r\n", (int)err);
             return -1;
         }
 

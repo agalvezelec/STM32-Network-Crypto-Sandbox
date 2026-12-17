@@ -2,7 +2,7 @@
 - Integrate Modbus-STM32-HAL-FreeRTOS library
 - Adapt RTOS objects to CMSIS-RTOS v2 and FreeRTOS APIs
 - Implement TLS connections using per-client mbedTLS contexts
-- Add Netconn BIO send and receive callbacks. Static IP address.
+- Add Netconn BIO send and receive callbacks. DHCP by default, static IP optional.
 - Support Modbus TCP request and response framing over TLS
 - Configure RSA/ECDSA cipher suites and hardware RNG
 - Add PyModbus TLS server test
@@ -17,6 +17,12 @@
 - MBEDTLS: 2.16.2
     - TLS 1.2
     - Added sources to `MBEDTLS/Target` for compatibility with MODBUS-LIB (CMSIS v2, handshake, timeouts, netconn basic I/O)
+- Verbose traces: `MODBUS_DEBUG_LEVEL` in `MODBUS-LIB/Config/ModbusConfig.h` (0 = essentials only)
+- Network configuration (CMake cache variables, defaults in `Core/Inc/main.h`):
+    - `MB_USE_DHCP` (default `ON`): get the address from DHCP; `OFF` uses `MB_STATIC_IP` (default 192.168.7.2), `MB_STATIC_NETMASK` and `MB_STATIC_GATEWAY`
+    - `MB_SERVER_IP` (default `192.168.7.1`) and `MB_SERVER_PORT` (default `5000`): PC TLS server
+    - Override from the build: `cmake --preset Debug -DMB_USE_DHCP=OFF -DMB_SERVER_IP=10.0.0.5`
+- The assigned address is printed on the SWO log as `IPv4 address: x.x.x.x`. Reserve a fixed address for each board MAC in the router.
 
 # Compile
 Add sources to `CMakeLists.txt` and run: 
@@ -78,6 +84,8 @@ The PC host runs a slave server with TLS: `modbus_tls_server.py`.
 
 
 The flashed ELF in the Master (STM32F4) includes the public certificate of the server as a C array in `Core/Inc/server_cert.h`. See `gen_cert.sh`
+
+The server IPv4 address and port are set with `MB_SERVER_IP` (default `192.168.7.1`) and `MB_SERVER_PORT` (default `5000`), for example `cmake --preset Debug -DMB_SERVER_IP=10.0.0.5 -DMB_SERVER_PORT=502`. The defaults are in `Core/Inc/main.h`.
 
 Pymodbus allows us to simulate the holding registers in the slave. In the example the values are hardcoded as:
 

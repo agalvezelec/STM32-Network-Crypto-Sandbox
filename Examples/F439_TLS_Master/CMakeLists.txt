@@ -28,6 +28,25 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
 project(${CMAKE_PROJECT_NAME})
 message("Build type: " ${CMAKE_BUILD_TYPE})
 
+# Network configuration (see README.md). Override from the command line, e.g.:
+#   cmake --preset Debug -DMB_USE_DHCP=OFF -DMB_SERVER_IP=10.0.0.5
+option(MB_USE_DHCP "Obtain the IPv4 address from a DHCP server" ON)
+set(MB_STATIC_IP "192.168.7.2" CACHE STRING "Static IPv4 address (used with MB_USE_DHCP=OFF)")
+set(MB_STATIC_NETMASK "255.255.255.0" CACHE STRING "Static IPv4 netmask")
+set(MB_STATIC_GATEWAY "192.168.7.1" CACHE STRING "Static IPv4 gateway")
+set(MB_SERVER_IP "192.168.7.1" CACHE STRING "IPv4 address of the PC TLS server (Modbus slave)")
+set(MB_SERVER_PORT "5000" CACHE STRING "TCP port of the PC TLS server")
+
+# Applied to every target, the LwIP library also selects DHCP from these
+add_compile_definitions(
+    MB_USE_DHCP=$<BOOL:${MB_USE_DHCP}>
+    MB_STATIC_IP="${MB_STATIC_IP}"
+    MB_STATIC_NETMASK="${MB_STATIC_NETMASK}"
+    MB_STATIC_GATEWAY="${MB_STATIC_GATEWAY}"
+    MB_SERVER_IP="${MB_SERVER_IP}"
+    MB_SERVER_PORT=${MB_SERVER_PORT}
+)
+
 # Enable CMake support for ASM and C languages
 enable_language(C ASM)
 
@@ -66,6 +85,15 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../../MODBUS-LIB/Config
     
 )
+
+# Network configuration (see README.md). Override from the command line, e.g.:
+#   cmake --preset Debug -DMB_USE_DHCP=OFF -DMB_SERVER_IP=10.0.0.5
+option(MB_USE_DHCP "Obtain the IPv4 address from a DHCP server" ON)
+set(MB_STATIC_IP "192.168.7.2" CACHE STRING "Static IPv4 address (used with MB_USE_DHCP=OFF)")
+set(MB_STATIC_NETMASK "255.255.255.0" CACHE STRING "Static IPv4 netmask")
+set(MB_STATIC_GATEWAY "192.168.7.1" CACHE STRING "Static IPv4 gateway")
+set(MB_SERVER_IP "192.168.7.1" CACHE STRING "IPv4 address of the PC TLS server (Modbus slave)")
+set(MB_SERVER_PORT "5000" CACHE STRING "TCP port of the PC TLS server")
 
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
