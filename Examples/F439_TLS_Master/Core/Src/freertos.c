@@ -161,6 +161,32 @@ void StartDefaultTask(void *argument)
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
 
+/* ---------------------------------------------------------------------------
+ * Failure hooks. Without these a stack overflow, an exhausted FreeRTOS heap or
+ * a failed assertion kills the network silently (no SWO output, no ping).
+ * ------------------------------------------------------------------------- */
+void vAssertFailed(const char *file, int line)
+{
+  taskDISABLE_INTERRUPTS();
+  printf("ASSERT FAILED: %s:%d\r\n", file, line);
+  for (;;) { }
+}
+
+void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)
+{
+  (void)xTask;
+  taskDISABLE_INTERRUPTS();
+  printf("STACK OVERFLOW in task: %s\r\n", pcTaskName);
+  for (;;) { }
+}
+
+void vApplicationMallocFailedHook(void)
+{
+  taskDISABLE_INTERRUPTS();
+  printf("MALLOC FAILED: FreeRTOS heap exhausted\r\n");
+  for (;;) { }
+}
+
 void StartTask02(void *argument)
 {
     osDelay(2000);

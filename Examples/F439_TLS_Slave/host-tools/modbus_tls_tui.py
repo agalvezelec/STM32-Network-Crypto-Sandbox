@@ -15,6 +15,9 @@ Keys:
   t              toggle auto-refresh
   c              reconnect
   q              quit
+
+If the connection drops the console reconnects automatically every few
+seconds and keeps the log, so a flaky link does not end the session.
 """
 
 import argparse
@@ -201,14 +204,19 @@ class ModbusTui:
         return f"0x{word:04X}"
 
     def connect(self):
+        self.last_connect_attempt = time.monotonic()
         try:
             self.client.connect()
+            self._last_conn_err = None
             self.status = f"connected to {self.client.host}:{self.client.port} ({self.client.tls_version})"
             self.log_line(f"TLS established: {self.client.tls_version}")
             self.refresh(quiet=True)
         except (OSError, ssl.SSLError, ModbusError) as exc:
             self.status = f"connection failed: {exc}"
-            self.log_line(f"connection failed: {exc}")
+            if str(exc) != self._last_conn_err:
+                self._last_conn_err = str(exc)
+                self.log_line(f"connection failed: {exc} "
+                              f"(retrying every {self.reconnect_interval:g}s)")
 
     def refresh(self, quiet=False):
         if not self.client.connected:
@@ -368,8 +376,12 @@ class ModbusTui:
                 key = -1
 
             if key == -1:
-                if self.auto_refresh and self.client.connected and \
-                        (time.monotonic() - self.last_refresh) >= REFRESH_S and not self.dirty:
+                now = time.monotonic()
+                if not self.client.connected and \
+                        (now - self.last_connect_attempt) >= self.reconnect_interval:
+                    self.connect()
+                elif self.auto_refresh and self.client.connected and \
+                        (now - self.last_refresh) >= REFRESH_S and not self.dirty:
                     self.refresh(quiet=True)
                 time.sleep(0.05)
                 continue

@@ -42,8 +42,11 @@
 /* Time to block waiting for transmissions to finish */
 #define ETHIF_TX_TIMEOUT (2000U)
 /* USER CODE BEGIN OS_THREAD_STACK_SIZE_WITH_RTOS */
-/* Stack size of the interface thread */
-#define INTERFACE_THREAD_STACK_SIZE ( 350 )
+/* Stack size of the interface thread.
+ * 350 bytes (the CubeMX default) overflows as soon as the receive path gets
+ * deeper than a simple frame, e.g. during a TLS handshake burst; the task runs
+ * at osPriorityRealtime so the corruption takes the whole network down. */
+#define INTERFACE_THREAD_STACK_SIZE ( 1024 )
 /* USER CODE END OS_THREAD_STACK_SIZE_WITH_RTOS */
 /* Network interface name */
 #define IFNAME0 's'

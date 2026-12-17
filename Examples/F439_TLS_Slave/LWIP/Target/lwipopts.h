@@ -39,6 +39,19 @@
 #define LWIP_NETIF_STATUS_CALLBACK 1
 #endif
 
+/* ---------------------------------------------------------------------------
+ * Modbus slave resource sizing.
+ * The slave keeps up to NUMBERTCPCONN (4) simultaneous TLS sessions plus the
+ * listening netconn, and a session can hold one netbuf while a TLS record is
+ * being consumed. The lwIP defaults (MEMP_NUM_NETCONN 4, MEMP_NUM_NETBUF 2,
+ * MEMP_NUM_TCP_PCB 5) are smaller than that, so clients that reconnect make
+ * netconn_alloc()/netconn_recv() fail and the network stops answering.
+ * ------------------------------------------------------------------------- */
+#define MEMP_NUM_NETCONN   8
+#define MEMP_NUM_NETBUF    8
+#define MEMP_NUM_TCP_PCB   8
+#define PBUF_POOL_SIZE     24
+
 /* USER CODE END 0 */
 
 #ifdef __cplusplus

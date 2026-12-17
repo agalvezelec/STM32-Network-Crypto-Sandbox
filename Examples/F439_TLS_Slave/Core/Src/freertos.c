@@ -34,6 +34,8 @@
 #include "rng.h"
 #include "mbedtls.h"
 #include "Modbus.h"
+#include "ModbusConfig.h"
+#include <stdio.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -60,7 +62,7 @@ extern uint16_t ModbusCoils[1];
 osThreadId_t ledTaskHandle;
 const osThreadAttr_t ledTask_attributes = {
   .name = "ledTask",
-  .stack_size = 128 * 4,
+  .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
 /* USER CODE END Variables */
@@ -161,6 +163,32 @@ void StartDefaultTask(void *argument)
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
 
+/* ---------------------------------------------------------------------------
+ * Failure hooks. Without these a stack overflow, an exhausted FreeRTOS heap or
+ * a failed assertion kills the network silently (no SWO output, no ping).
+ * ------------------------------------------------------------------------- */
+void vAssertFailed(const char *file, int line)
+{
+  taskDISABLE_INTERRUPTS();
+  printf("ASSERT FAILED: %s:%d\r\n", file, line);
+  for (;;) { }
+}
+
+void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)
+{
+  (void)xTask;
+  taskDISABLE_INTERRUPTS();
+  printf("STACK OVERFLOW in task: %s\r\n", pcTaskName);
+  for (;;) { }
+}
+
+void vApplicationMallocFailedHook(void)
+{
+  taskDISABLE_INTERRUPTS();
+  printf("MALLOC FAILED: FreeRTOS heap exhausted\r\n");
+  for (;;) { }
+}
+
 /* Set to GPIO_PIN_RESET/GPIO_PIN_SET if the LEDs are active low */
 #define MB_LED_ON  GPIO_PIN_SET
 #define MB_LED_OFF GPIO_PIN_RESET
@@ -188,6 +216,25 @@ void StartLedTask(void *argument)
                       (coils & (1u << 2)) ? MB_LED_ON : MB_LED_OFF);
 
     osDelay(10);
+
+#if MODBUS_DEBUG_LEVEL >= 1
+    {
+      static uint32_t loops = 0;
+
+      /* Health trace: catches a shrinking heap or a task stack running out
+       * before it turns into a hard fault. About every 10 s. */
+      if ((++loops % 1000u) == 0u)
+      {
+        TaskHandle_t ethIf = xTaskGetHandle("EthIf");
+
+        printf("health: heap free %u B, modbusTask stack free %u words, "
+               "EthIf stack free %u words\r\n",
+               (unsigned)xPortGetFreeHeapSize(),
+               (unsigned)uxTaskGetStackHighWaterMark(modbusSlave.myTaskModbusAHandle),
+               ethIf ? (unsigned)uxTaskGetStackHighWaterMark(ethIf) : 0u);
+      }
+    }
+#endif
   }
 }
 
