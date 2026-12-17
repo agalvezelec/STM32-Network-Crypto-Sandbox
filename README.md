@@ -25,6 +25,7 @@ This branch is divided into modular experiments, demonstrating a diachronic impl
 Functional communication experiments in  `Examples\`
 
 * `F439_TLS_Master`: Modbus master requests FC3 (Read Registers) to host Slave with SSL authentication (Python Server). 
+* `F439_TLS_Slave`: Modbus slave responds to FC3 (Read Registers) to Master with SSL authentication (Python Client). 
 
 
 
